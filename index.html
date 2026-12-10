@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Secret Santa</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 2rem auto; padding: 0 1rem; }
+  textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .5rem; }
+  button { font: inherit; padding: .5rem 1rem; margin: .25rem 0; cursor: pointer; }
+  li { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+  ul { padding: 0; }
+  #error { color: #c0392b; }
+  #target { font-size: 2rem; font-weight: 700; }
+</style>
+</head>
+<body>
+<h1>Secret Santa</h1>
+
+<section id="setup" hidden>
+  <p>No sign-up. The draw happens on this device and nothing is uploaded.</p>
+  <label for="names">Names, one per line</label>
+  <textarea id="names" rows="7"></textarea>
+  <label for="excluded">Pairs who must not draw each other (optional), one per line, e.g. Ana, Bruno</label>
+  <textarea id="excluded" rows="3"></textarea>
+  <button id="draw">Draw names</button>
+  <p id="error" role="alert"></p>
+  <div id="results" hidden>
+    <p>Send each person <strong>their own</strong> link and do not open it. Links are lost if you reload.</p>
+    <ul id="links"></ul>
+  </div>
+</section>
+
+<section id="reveal" hidden>
+  <p id="hello"></p>
+  <button id="show">Show my person</button>
+  <p id="target" hidden></p>
+</section>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+function encode(obj) {
+  const bytes = new TextEncoder().encode(JSON.stringify(obj));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+function decode(text) {
+  const bin = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+  return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, c => c.charCodeAt(0))));
+}
+// Uniform integer in [0, n), by rejection sampling.
+function randomBelow(n) {
+  const limit = Math.floor(2 ** 32 / n) * n;
+  const buf = new Uint32Array(1);
+  do { crypto.getRandomValues(buf); } while (buf[0] >= limit);
+  return buf[0] % n;
+}
+function shuffle(list) {
+  const a = list.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = randomBelow(i + 1);
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+const key = (a, b) => JSON.stringify([a.toLowerCase(), b.toLowerCase()].sort());
+
+function draw() {
+  const lines = id => $(id).value.split("\n").map(s => s.trim()).filter(Boolean);
+  const names = lines("names");
+  const known = new Set(names.map(n => n.toLowerCase()));
+  if (names.length < 3) throw new Error("Enter at least 3 names.");
+  if (known.size !== names.length) throw new Error("Names must be different.");
+  const banned = new Set(lines("excluded").map(line => {
+    const pair = line.split(",").map(s => s.trim());
+    if (pair.length !== 2 || !pair.every(p => known.has(p.toLowerCase())))
+      throw new Error("Check this pair: " + line);
+    return key(pair[0], pair[1]);
+  }));
+  for (let attempt = 0; attempt < 10000; attempt++) {
+    const to = shuffle(names);
+    if (names.every((g, i) => g !== to[i] && !banned.has(key(g, to[i]))))
+      return names.map((g, i) => ({ g, r: to[i] }));
+  }
+  throw new Error("No valid draw found. Remove some pairs.");
+}
+
+$("draw").onclick = () => {
+  $("error").textContent = "";
+  $("results").hidden = true;
+  $("links").replaceChildren();
+  let pairs;
+  try { pairs = draw(); } catch (e) { $("error").textContent = e.message; return; }
+  const base = location.href.split("#")[0];
+  for (const pair of pairs) {
+    const li = document.createElement("li");
+    const name = document.createElement("span");
+    const button = document.createElement("button");
+    name.textContent = pair.g;
+    button.textContent = "Copy link";
+    button.onclick = async () => {
+      const url = base + "#" + encode(pair);
+      try { await navigator.clipboard.writeText(url); button.textContent = "Copied"; }
+      catch { prompt("Copy this link:", url); }
+    };
+    li.append(name, button);
+    $("links").append(li);
+  }
+  $("results").hidden = false;
+};
+
+function route() {
+  const hash = location.hash.slice(1);
+  $("setup").hidden = !!hash;
+  $("reveal").hidden = !hash;
+  $("target").hidden = true;
+  $("show").hidden = false;
+  if (!hash) return;
+  try {
+    const { g, r } = decode(hash);
+    if (typeof g !== "string" || typeof r !== "string") throw new Error();
+    $("hello").textContent = "Hi " + g + ". You are buying a gift for someone. Keep it secret.";
+    $("target").textContent = r;
+  } catch {
+    $("hello").textContent = "This link is broken. Ask the organiser to send it again.";
+    $("show").hidden = true;
+  }
+}
+$("show").onclick = () => { $("target").hidden = false; $("show").hidden = true; };
+window.onhashchange = route;
+route();
+</script>
+</body>
+</html>
