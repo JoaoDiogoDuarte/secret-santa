@@ -5,8 +5,8 @@ const els = {};
 const document = { getElementById: id => els[id] ??= { value: "", replaceChildren() {}, append() {} } };
 const api = new Function("document", "location", "window", src + "; return { draw, encode, decode };")(
   document, { hash: "", href: "x" }, {});
-els.names.value = "Ana\nBruno\nCarla\nJoão\nEva";
-els.excluded.value = "ana, Bruno";
+document.getElementById("names").value = "Ana\nBruno\nCarla\nJoão\nEva";
+document.getElementById("excluded").value = "ana, Bruno";
 for (let i = 0; i < 2000; i++) {
   const p = api.draw();
   assert.strictEqual(new Set(p.map(x => x.r)).size, 5);
